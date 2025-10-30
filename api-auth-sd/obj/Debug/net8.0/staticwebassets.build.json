@@ -1,0 +1,12 @@
+{
+  "Version": 1,
+  "Hash": "fkFsUEvWrnQ4Fo5LcxuAmw8bju9mHgeC02p56NjPSQo=",
+  "Source": "api-auth-sd",
+  "BasePath": "_content/api-auth-sd",
+  "Mode": "Default",
+  "ManifestType": "Build",
+  "ReferencedProjectsConfiguration": [],
+  "DiscoveryPatterns": [],
+  "Assets": [],
+  "Endpoints": []
+}
