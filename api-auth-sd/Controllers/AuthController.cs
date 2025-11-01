@@ -1,9 +1,10 @@
 ﻿using System.ComponentModel.DataAnnotations;
-using System.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Text;
 using api_auth_sd.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
+using StackExchange.Redis;
 
 namespace api_auth_sd.Controllers
 {
@@ -13,12 +14,16 @@ namespace api_auth_sd.Controllers
     {
         private string connectionString = "Data Source=(localdb)\\MSSQLLocalDB;Initial Catalog=auth_sd_db;Integrated Security=True;";
         private readonly IMemoryCache _cache;
+        private readonly IDatabase _redis;
+
+        private readonly int _trottleThreshold = 3;
         private readonly int _maxAttempts = 3;
         private readonly TimeSpan _blockDuration = TimeSpan.FromMinutes(10);
 
-        public AuthController(IMemoryCache cache)
+        public AuthController(IMemoryCache cache, IConnectionMultiplexer redis)
         {
             _cache = cache;
+            _redis = redis.GetDatabase();
         }
 
         [HttpPost("signup")]
@@ -178,6 +183,7 @@ namespace api_auth_sd.Controllers
                 }
                 catch (Exception ex)
                 {
+                    Console.WriteLine(ex.StackTrace);
                     return StatusCode(500, new { message = "Erro interno do servidor." });
                 }
             }
@@ -211,6 +217,7 @@ namespace api_auth_sd.Controllers
             }
             catch (Exception ex)
             {
+                Console.WriteLine(ex.StackTrace);
                 return BadRequest(new { message = "Erro ao processar o header de autorização." });
             }
 
@@ -229,6 +236,7 @@ namespace api_auth_sd.Controllers
                     }
                     catch (Exception ex)
                     {
+                        Console.WriteLine(ex.StackTrace);
                         return StatusCode(500, new { message = "Erro interno do servidor." });
                     }
                 }
@@ -291,6 +299,7 @@ namespace api_auth_sd.Controllers
                     catch (Exception ex)
                     {
                         transaction.Rollback();
+                        Console.WriteLine(ex.StackTrace);
                         return StatusCode(500, new { message = "Erro interno do servidor." });
                     }
                 }
@@ -310,7 +319,7 @@ namespace api_auth_sd.Controllers
                     return BadRequest(new { message = "Token de autorização ausente." });
                 }
 
-                string authHeader = authHeaderValues.FirstOrDefault();
+                string? authHeader = authHeaderValues.FirstOrDefault();
                 if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("SDWork "))
                 {
                     return BadRequest(new { message = "Formato de autorização inválido. Esperado 'SDWork [token]'." });
@@ -324,11 +333,24 @@ namespace api_auth_sd.Controllers
             }
             catch (Exception ex)
             {
+                Console.WriteLine(ex.StackTrace);
                 return BadRequest(new { message = "Erro ao processar o header" });
             }
 
             User user = new();
             bool userFound = false;
+            string trottleKey = $"trottle_me_{tokenValue}";
+            long currentRequests = _redis.StringIncrement(trottleKey);
+
+            if (currentRequests == 1)
+            {
+                _redis.KeyExpire(trottleKey, TimeSpan.FromMinutes(1));
+            }
+
+            if (currentRequests > _trottleThreshold)
+            {
+                return StatusCode(429, new { message = "Muitas requisições. Tente novamente mais tarde." });
+            }
 
             using (SqlConnection connection = new SqlConnection(connectionString))
             {
@@ -359,6 +381,7 @@ namespace api_auth_sd.Controllers
                     }
                     catch (Exception ex)
                     {
+                        Console.WriteLine(ex.StackTrace);
                         return StatusCode(500, new { message = "Erro interno do servidor." });
                     }
                 }
@@ -366,7 +389,7 @@ namespace api_auth_sd.Controllers
 
             if (!userFound)
             {
-                return BadRequest(new { message = "Token inválido ou não encontrado." });
+                return Unauthorized(new { message = "Token inválido ou não encontrado." });
             }
 
             return Ok(new { message = "Dados do usuário", user });
