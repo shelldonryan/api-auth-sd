@@ -99,12 +99,10 @@ namespace api_auth_sd.Controllers
             string blockKey = $"block_{ipProxy ?? ip}";
             string attemptKey = $"attempts_{ipProxy ?? ip}";
 
-            if (_cache.TryGetValue(blockKey, out _))
+            if (_redis.KeyExists(blockKey))
             {
                 return StatusCode(429, new { message = "Usuário bloqueado" });
             }
-
-            _cache.TryGetValue(attemptKey, out int attemptCount);
 
             if (credentials == null ||
             string.IsNullOrWhiteSpace(credentials.Email) ||
@@ -135,15 +133,15 @@ namespace api_auth_sd.Controllers
                                 docNumber = reader["doc_number"].ToString();
                             } else
                             {
-                                attemptCount++;
-                                if (attemptCount >= _maxAttempts)
+                                long newAttemptCount = _redis.StringIncrement(attemptKey);
+                                if (newAttemptCount >= _maxAttempts)
                                 {
-                                    _cache.Set(blockKey, true, _blockDuration);
-                                    _cache.Remove(attemptKey);
+                                    _redis.StringSet(blockKey, true, _blockDuration);
+                                    _redis.KeyDelete(attemptKey);
                                 }
                                 else
                                 {
-                                    _cache.Set(attemptKey, attemptCount, new MemoryCacheEntryOptions().SetSlidingExpiration(_blockDuration));
+                                    _redis.KeyExpire(attemptKey, _blockDuration);
                                 }
                                 return Unauthorized(new { message = "Credenciais inválidas" });
                             }

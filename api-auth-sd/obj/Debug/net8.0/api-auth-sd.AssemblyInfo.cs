@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("api-auth-sd")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+7e2cfe645b3c59f2de630699272c680f43a38e2c")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+432c555c6db765540c3ee80bddbf8e2d71c87340")]
 [assembly: System.Reflection.AssemblyProductAttribute("api-auth-sd")]
 [assembly: System.Reflection.AssemblyTitleAttribute("api-auth-sd")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
