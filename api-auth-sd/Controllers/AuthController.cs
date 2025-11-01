@@ -14,6 +14,7 @@ namespace api_auth_sd.Controllers
     public class AuthController : ControllerBase
     {
         private string connectionString = "Data Source=(localdb)\\MSSQLLocalDB;Initial Catalog=auth_sd_db;Integrated Security=True;";
+        private string codeOpKey = "code_op_key_";
         private readonly IMemoryCache _cache;
         private readonly IDatabase _redis;
         private readonly string _secretKey;
@@ -253,17 +254,78 @@ namespace api_auth_sd.Controllers
             return Ok(new { message = "Usuário deslogado com sucesso." });
         }
 
+        [HttpPost("esqueceu-senha")]
+        public IActionResult esqueceuSenha([FromBody] ForgotPasswordRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.Email)) {
+                return BadRequest(new {message = "Email é obrigatório." });
+            }
+
+            bool emailExists = false;
+            using (SqlConnection conn = new SqlConnection(connectionString))
+            {
+                string query = "SELECT email FROM [User] WHERE email = @Email";
+                using (SqlCommand sqlCommand = new SqlCommand(query, conn))
+                {
+                    sqlCommand.Parameters.AddWithValue("@Email", request.Email);
+
+                    try
+                    {
+                        conn.Open();
+                        object result = sqlCommand.ExecuteScalar();
+
+                        if (result != null && result != DBNull.Value)
+                        {
+                            emailExists = true;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine(ex.StackTrace);
+                        return StatusCode(500, new { message = "Erro interno do servidor." });
+                    }
+                }
+            }
+
+            if(emailExists)
+            {
+                string resetCode = new Random().Next(100000, 999999).ToString();
+                _redis.StringSet(codeOpKey + request.Email, resetCode, TimeSpan.FromMinutes(15));
+                SendEmail.Send(request.Email, "Código de recuperação de senha", $"Seu código de recuperação de senha é: {resetCode}");
+            }
+
+            return Ok(new {message = "Se houver uma conta associada à esse email, será enviado um código de verificação para recuperar senha"});
+        }
+
         [HttpPost("recuperar-senha")]
         public IActionResult recuperarSenha([FromBody] ResetPasswordRequest request)
         {
-            if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.NewPassword) || string.IsNullOrEmpty(request.Document))
+            if (string.IsNullOrWhiteSpace(request.Email))
             {
-                return BadRequest(new { message = "Email, nova senha e documento são obrigatórios." });
+                return BadRequest(new { message = "Email é obrigatório." });
             }
 
-            string tokenValue = "";
-            int rowsAffected = 0;
+            if (string.IsNullOrWhiteSpace(request.NewPassword))
+            {
+                return BadRequest(new { message = "Nova senha é obrigatória." });
+            }
 
+            if (string.IsNullOrWhiteSpace(request.Code))
+            {
+                return BadRequest(new { message = "Código enviado no email é obrigatório." });
+            }
+
+            RedisValue code = _redis.StringGet(codeOpKey + request.Email);
+
+            if (!code.HasValue || code.ToString() != request.Code)
+            {
+                return BadRequest(new { message = "Código inválido ou expirado." });
+            }
+
+            User user;
+            int userId = 0;
+            int rowsAffected = 0;
+            string token = "";
             using (SqlConnection connection = new SqlConnection(connectionString))
             {
                 connection.Open();
@@ -271,31 +333,46 @@ namespace api_auth_sd.Controllers
                 using (SqlTransaction transaction = connection.BeginTransaction())
                 {
                     try
-                    {
-                        using (SqlCommand command = new SqlCommand("UPDATE [user] SET [password] = @NewPassword, updated_at = GETDATE() WHERE email = @Email AND doc_number = @DocNumber", connection, transaction))
+                    { 
+                        using (SqlCommand command2 = new SqlCommand("SELECT id, doc_number FROM [user] WHERE email = @Email", connection, transaction))
+                        {
+                            command2.Parameters.AddWithValue("@Email", request.Email);
+                            using (SqlDataReader reader = command2.ExecuteReader())
+                            {
+                                if (reader.Read())
+                                {
+                                    user = new User
+                                    {
+                                        Id = (int)reader["id"],
+                                        DocNumber = reader["doc_number"].ToString() ?? ""
+                                    };
+                                }
+                                else
+                                {
+                                    return NotFound(new { message = "Usuário não encontrado." });
+                                }
+                            }
+                        }
+
+                        using (SqlCommand command = new SqlCommand("UPDATE [user] SET [password] = @NewPassword, updated_at = GETDATE() WHERE email = @Email", connection, transaction))
                         {
                             command.Parameters.AddWithValue("@NewPassword", request.NewPassword);
                             command.Parameters.AddWithValue("@Email", request.Email);
-                            command.Parameters.AddWithValue("@DocNumber", request.Document);
+
+                            object result = command.ExecuteScalar();
 
                             rowsAffected = command.ExecuteNonQuery();
+                            if (rowsAffected == 0)
+                            {
+                                transaction.Rollback();
+                                return NotFound(new { message = "Usuário não encontrado ou dados não alterados." });
+                            }
                         }
 
-                        if (rowsAffected == 0)
-                        {
-                            transaction.Rollback();
-                            return NotFound(new { message = "Usuário não encontrado ou dados não encontrados." });
-                        }
-
-                        string dataToEncode = $"{request.Email}:{request.Document}";
+                        string dataToEncode = $"{request.Email}:{user.DocNumber}";
                         var dataBytes = Encoding.UTF8.GetBytes(dataToEncode);
-                        tokenValue = Convert.ToBase64String(dataBytes);
-
-                        using (SqlCommand cmdToken = new SqlCommand("UPDATE token SET created_at = GETDATE() WHERE token = @TokenValue", connection, transaction))
-                        {
-                            cmdToken.Parameters.AddWithValue("@TokenValue", tokenValue);
-                            cmdToken.ExecuteNonQuery();
-                        }
+                        string tokenValue = Convert.ToBase64String(dataBytes);
+                        token = EncryptData.Encrypt(tokenValue, _secretKey);
 
                         transaction.Commit();
                     }
@@ -307,7 +384,7 @@ namespace api_auth_sd.Controllers
                     }
                 }
             }
-            return Ok(new { message = "Senha recuperada com sucesso", token = tokenValue });
+            return Ok(new { message = "Senha recuperada com sucesso", token });
         }
 
         [HttpGet("me")]
@@ -434,9 +511,15 @@ namespace api_auth_sd.Controllers
         public string Email { get; set; } = string.Empty;
 
         [Required]
-        public string NewPassword { get; set; } = string.Empty;
+        public string Code { get; set; } = string.Empty;
 
         [Required]
-        public string Document { get; set; } = string.Empty;
+        public string NewPassword { get; set; } = string.Empty;
+    }
+
+    public class ForgotPasswordRequest
+    {
+        [Required]
+        public string Email { get; set; } = string.Empty;
     }
 }

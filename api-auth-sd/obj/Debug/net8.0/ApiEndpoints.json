@@ -1,6 +1,22 @@
 [
   {
     "ContainingType": "api_auth_sd.Controllers.AuthController",
+    "Method": "esqueceuSenha",
+    "RelativePath": "api/v1/Auth/esqueceu-senha",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "request",
+        "Type": "api_auth_sd.Controllers.ForgotPasswordRequest",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "api_auth_sd.Controllers.AuthController",
     "Method": "login",
     "RelativePath": "api/v1/Auth/login",
     "HttpMethod": "POST",
