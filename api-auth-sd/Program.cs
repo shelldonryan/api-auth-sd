@@ -1,4 +1,5 @@
 using Microsoft.OpenApi.Models;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -30,6 +31,13 @@ builder.Services.AddSwaggerGen(options =>
             new string[] {}
         }
     });
+});
+
+builder.Services.AddSingleton<IConnectionMultiplexer>(sp => {
+    string redisConnection = builder.Configuration.GetConnectionString("Redis")!;
+    var config = ConfigurationOptions.Parse(redisConnection, true);
+    config.ResolveDns = true;
+    return ConnectionMultiplexer.Connect(config);
 });
 
 var app = builder.Build();

@@ -79,6 +79,37 @@
         }
       }
     },
+    "/api/v1/Auth/esqueceu-senha": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/Auth/recuperar-senha": {
       "post": {
         "tags": [
@@ -125,6 +156,19 @@
   },
   "components": {
     "schemas": {
+      "ForgotPasswordRequest": {
+        "required": [
+          "email"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "LoginRequest": {
         "required": [
           "email",
@@ -181,7 +225,7 @@
       },
       "ResetPasswordRequest": {
         "required": [
-          "document",
+          "code",
           "email",
           "newPassword"
         ],
@@ -191,11 +235,11 @@
             "minLength": 1,
             "type": "string"
           },
-          "newPassword": {
+          "code": {
             "minLength": 1,
             "type": "string"
           },
-          "document": {
+          "newPassword": {
             "minLength": 1,
             "type": "string"
           }
