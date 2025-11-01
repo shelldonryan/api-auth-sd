@@ -5,6 +5,7 @@ using api_auth_sd.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using StackExchange.Redis;
+using api_auth_sd.Util;
 
 namespace api_auth_sd.Controllers
 {
@@ -15,15 +16,17 @@ namespace api_auth_sd.Controllers
         private string connectionString = "Data Source=(localdb)\\MSSQLLocalDB;Initial Catalog=auth_sd_db;Integrated Security=True;";
         private readonly IMemoryCache _cache;
         private readonly IDatabase _redis;
+        private readonly string _secretKey;
 
         private readonly int _trottleThreshold = 3;
         private readonly int _maxAttempts = 3;
         private readonly TimeSpan _blockDuration = TimeSpan.FromMinutes(10);
 
-        public AuthController(IMemoryCache cache, IConnectionMultiplexer redis)
+        public AuthController(IMemoryCache cache, IConnectionMultiplexer redis, IConfiguration config)
         {
             _cache = cache;
             _redis = redis.GetDatabase();
+            _secretKey = config.GetValue<string>("AppSettings:SecretKey")!;
         }
 
         [HttpPost("signup")]
@@ -40,6 +43,7 @@ namespace api_auth_sd.Controllers
             string dataToEncode = $"{request.Email}:{request.DocNumber}";
             var dataBytes = Encoding.UTF8.GetBytes(dataToEncode);
             string tokenValue = Convert.ToBase64String(dataBytes);
+            string encryptedToken = EncryptData.Encrypt(tokenValue, _secretKey);
 
             using (SqlConnection connection = new SqlConnection(connectionString))
             {
@@ -70,12 +74,12 @@ namespace api_auth_sd.Controllers
                             "VALUES (@IdUser, @TokenValue, GETDATE())", connection, transaction))
                         {
                             command.Parameters.AddWithValue("@IdUser", userId);
-                            command.Parameters.AddWithValue("@TokenValue", tokenValue);
+                            command.Parameters.AddWithValue("@TokenValue", encryptedToken);
                             command.ExecuteNonQuery();
                         }
 
                         transaction.Commit();
-                        return Ok(new { message = "Usuário Cadastrado com sucesso", token = tokenValue });
+                        return Ok(new { message = "Usuário Cadastrado com sucesso", token = encryptedToken });
                     }
                     catch (Exception ex)
                     {
@@ -163,7 +167,8 @@ namespace api_auth_sd.Controllers
                     {
                         string dataToEncode = $"{credentials.Email}:{docNumber}";
                         var dataBytes = Encoding.UTF8.GetBytes(dataToEncode);
-                        token = Convert.ToBase64String(dataBytes);
+                        string tokenValue = Convert.ToBase64String(dataBytes);
+                        token = EncryptData.Encrypt(tokenValue, _secretKey);
 
                         using (SqlCommand insertTokenCmd = new SqlCommand(
                             "INSERT INTO Token (id_user, token, created_at) VALUES (@IdUser, @TokenValue, GETDATE())", connection))
